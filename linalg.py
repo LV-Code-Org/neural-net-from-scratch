@@ -1,4 +1,4 @@
-from typing import Callable, List, Union, overload
+from typing import Callable, List, Union, Sequence, overload
 import operator
 
 Number = Union[int, float]
@@ -75,7 +75,7 @@ class Matrix():
 
             if self.cols != other.length:
                 raise ValueError("incompatible matrix and vector dimensions")
-            
+
             output = Vector.zeros(self.rows)
             for i in range(self.rows):
                 total = 0.0
@@ -88,7 +88,7 @@ class Matrix():
 
             if self.cols != other.rows:
                 raise ValueError("incompatible matrix dimensions")
-            
+
             output = Matrix.zeros(self.rows, other.cols)
             for i in range(self.rows):
                 for j in range(other.cols):
@@ -140,16 +140,18 @@ class Matrix():
         """checks if two matrices are equal"""
         return isinstance(other, Matrix) and self.data == other.data
 
+    __repr__ = __str__
 
 class Vector():
     """A column vector represented as a list of lists, where each inner list contains a 
     single scalar value. The vector isindexable as a sequence of scalars."""
 
-    def __init__(self, data: List[float]):
+    def __init__(self, data: List[Number]):
         """creates a column vector from a list of numbers"""
         if not isinstance(data, list):
             raise ValueError("input data must be a list")
         self.data = [[x] for x in data]
+        self.transpose = data
         self.length = len(data)
 
     @staticmethod
@@ -220,3 +222,8 @@ class Vector():
         result += "]"
         return result
 
+    def __iter__(self):
+        return iter(self.transpose)
+
+    def __repr__(self):
+        return str(self.transpose)

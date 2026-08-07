@@ -1,4 +1,4 @@
-from linalg import Matrix, Vector
+from linalg import Matrix, Vector, Number
 from typing import List, Tuple
 from tqdm import tqdm
 import math
@@ -8,14 +8,20 @@ import random
 class NeuralNetwork:
     """a feedforward neural network with hidden layers"""
 
-    def __init__(self, input_size: int, cost_function: str = "mse"):
+    def __init__(self, input_size: int, num_classes: int, cost_function: str = "mse"):
+
+        self.cost_function_name = cost_function
+        last_activation = "linear" if cost_function == "cce" else "sigmoid"
+
         self.layers = [
-            Layer(input_size, 2, activation="relu"),
-            Layer(2, 1, activation="sigmoid")
+            Layer(input_size, 16, activation="relu"),
+            Layer(16, 16, activation="relu"),
+            Layer(16, num_classes, activation=last_activation),
         ]
         cost_options = {
             "mse": (self.mse_cost, self.mse_derivative),
-            "bce": (self.bce_cost, self.bce_derivative)
+            "bce": (self.bce_cost, self.bce_derivative),
+            "cce": (self.cce_cost, self.cce_derivative),
         }
         self.cost, self.cost_derivative = cost_options.get(
             cost_function, cost_options["mse"])
@@ -71,21 +77,46 @@ class NeuralNetwork:
     def bce_cost(self, y: Vector) -> float:
         """computes the cost of the network's output with binary cross entropy"""
         output = self.layers[-1].output
+        eps = 1e-12
         return -sum(
-            y[i] * math.log(output[i]) +
-            (1 - y[i]) * math.log(1 - output[i])
+            y[i] * math.log(max(output[i], eps)) +
+            (1 - y[i]) * math.log(max(1 - output[i], eps))
             for i in range(y.length)
         ) / y.length
 
     def bce_derivative(self, output: Vector, y: Vector) -> Vector:
         """computes the derivative of the BCE function with respect to the output, dC/da"""
+        eps = 1e-12
         return Vector([
-            -(y[i] / output[i]) + ((1 - y[i]) / (1 - output[i]))
+            -(y[i] / max(output[i], eps)) + ((1 - y[i]) / max(1 - output[i], eps))
             for i in range(y.length)
         ])
 
-    def predict(self, x: Vector) -> Vector:
-        return self.forward(x)
+    def cce_cost(self, y: Vector) -> float:
+        """computes categorical cross-entropy; y is a one-hot vector"""
+        probs = self.softmax(self.layers[-1].output)
+        eps = 1e-12
+        return -sum(y[i] * math.log(max(probs[i], eps)) for i in range(y.length))
+
+    def cce_derivative(self, output: Vector, y: Vector) -> Vector:
+        """combined softmax+CCE gradient dC/dz — NOT dC/da"""
+        probs = self.softmax(output)
+        return probs - y
+
+    def predict(self, x: Vector, threshold: float = 0.5) -> int:
+        """returns the index of the predicted class in cce mode, 0/1 in bce mode"""
+        fwd = self.forward(x)
+        if self.cost_function_name == "cce":
+            prbs = self.softmax(fwd)
+            return max(range(prbs.length), key=lambda i: prbs[i])
+        else:
+            # MSE and BCE output a single sigmoid unit, so no softmax
+            return 1 if fwd[0] > threshold else 0
+
+    def softmax(self, x: Vector) -> Vector:
+        """performs the softmax function on x"""
+        exp_vec = Vector([math.exp(x[i]) for i in range(x.length)])
+        return (1 / sum(exp_vec)) * exp_vec
 
     def train(
         self,
@@ -114,8 +145,13 @@ class Layer:
     """a layer of neurons in a neural network"""
 
     def __init__(self, input_size: int, output_size: int, activation: str = "sigmoid"):
+        if activation == "relu":
+            std = math.sqrt(2 / input_size) # He initialization
+        else:
+            std = math.sqrt(1 / input_size) # Xavier/Glorot initialization
+
         self.weights = Matrix([
-            [random.uniform(-1, 1) for _ in range(input_size)]
+            [random.gauss(0, std) for _ in range(input_size)]
             for _ in range(output_size)
         ])
         self.biases = Vector.zeros(output_size)
